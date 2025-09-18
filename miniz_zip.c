@@ -2015,6 +2015,7 @@ static int mz_stat64(const char *path, struct __stat64 *buffer)
 
         /* Init state - reset variables to defaults */
         pState->status = TINFL_STATUS_DONE;
+        pState->m_last_error = MZ_ZIP_NO_ERROR;
 #ifndef MINIZ_DISABLE_ZIP_READER_CRC32_CHECKS
         pState->file_crc32 = MZ_CRC32_INIT;
 #endif
@@ -2134,7 +2135,7 @@ static int mz_stat64(const char *path, struct __stat64 *buffer)
                 if (pState->pZip->m_pRead(pState->pZip->m_pIO_opaque, pState->cur_file_ofs, pvBuf, copied_to_caller) != copied_to_caller)
                 {
                     /* Failed to read all that was asked for, flag failure and alert user */
-                    mz_zip_set_error(pState->pZip, MZ_ZIP_FILE_READ_FAILED);
+                    mz_zip_reader_set_last_error(pState, MZ_ZIP_FILE_READ_FAILED);
                     pState->status = TINFL_STATUS_FAILED;
                     copied_to_caller = 0;
                 }
@@ -2170,7 +2171,7 @@ static int mz_stat64(const char *path, struct __stat64 *buffer)
                         pState->read_buf_avail = MZ_MIN(pState->read_buf_size, pState->comp_remaining);
                         if (pState->pZip->m_pRead(pState->pZip->m_pIO_opaque, pState->cur_file_ofs, pState->pRead_buf, (size_t)pState->read_buf_avail) != pState->read_buf_avail)
                         {
-                            mz_zip_set_error(pState->pZip, MZ_ZIP_FILE_READ_FAILED);
+                            mz_zip_reader_set_last_error(pState, MZ_ZIP_FILE_READ_FAILED);
                             pState->status = TINFL_STATUS_FAILED;
                             break;
                         }
@@ -2210,7 +2211,7 @@ static int mz_stat64(const char *path, struct __stat64 *buffer)
                     /* Inc output offset, while performing sanity check */
                     if ((pState->out_buf_ofs += to_copy) > pState->file_stat.m_uncomp_size)
                     {
-                        mz_zip_set_error(pState->pZip, MZ_ZIP_DECOMPRESSION_FAILED);
+                        mz_zip_reader_set_last_error(pState, MZ_ZIP_DECOMPRESSION_FAILED);
                         pState->status = TINFL_STATUS_FAILED;
                         break;
                     }
@@ -2225,10 +2226,8 @@ static int mz_stat64(const char *path, struct __stat64 *buffer)
         return copied_to_caller;
     }
 
-    mz_bool mz_zip_reader_extract_iter_free(mz_zip_reader_extract_iter_state *pState)
+    mz_bool mz_zip_reader_extract_iter_finish(mz_zip_reader_extract_iter_state *pState)
     {
-        int status;
-
         /* Argument sanity check */
         if ((!pState) || (!pState->pZip) || (!pState->pZip->m_pState))
             return MZ_FALSE;
@@ -2239,17 +2238,30 @@ static int mz_stat64(const char *path, struct __stat64 *buffer)
             /* Make sure the entire file was decompressed, and check its CRC. */
             if (pState->out_buf_ofs != pState->file_stat.m_uncomp_size)
             {
-                mz_zip_set_error(pState->pZip, MZ_ZIP_UNEXPECTED_DECOMPRESSED_SIZE);
+                mz_zip_reader_set_last_error(pState, MZ_ZIP_UNEXPECTED_DECOMPRESSED_SIZE);
                 pState->status = TINFL_STATUS_FAILED;
             }
 #ifndef MINIZ_DISABLE_ZIP_READER_CRC32_CHECKS
             else if (pState->file_crc32 != pState->file_stat.m_crc32)
             {
-                mz_zip_set_error(pState->pZip, MZ_ZIP_DECOMPRESSION_FAILED);
+                mz_zip_reader_set_last_error(pState, MZ_ZIP_DECOMPRESSION_FAILED);
                 pState->status = TINFL_STATUS_FAILED;
             }
 #endif
         }
+
+        return pState->status == TINFL_STATUS_DONE;
+    }
+
+    mz_bool mz_zip_reader_extract_iter_free(mz_zip_reader_extract_iter_state *pState)
+    {
+        int status;
+
+        /* Argument sanity check */
+        if ((!pState) || (!pState->pZip) || (!pState->pZip->m_pState))
+            return MZ_FALSE;
+
+        mz_zip_reader_extract_iter_finish(pState);
 
         /* Free buffers */
         if (!pState->pZip->m_pState->m_pMem)
@@ -2264,6 +2276,45 @@ static int mz_stat64(const char *path, struct __stat64 *buffer)
         pState->pZip->m_pFree(pState->pZip->m_pAlloc_opaque, pState);
 
         return status == TINFL_STATUS_DONE;
+    }
+
+    mz_zip_error mz_zip_reader_set_last_error(mz_zip_reader_extract_iter_state *pState, mz_zip_error err_num)
+    {
+        mz_zip_error prev_err;
+
+        if (!pState)
+            return MZ_ZIP_INVALID_PARAMETER;
+
+        prev_err = pState->m_last_error;
+
+        pState->m_last_error = err_num;
+        return prev_err;
+    }
+
+    mz_zip_error mz_zip_reader_peek_last_error(mz_zip_reader_extract_iter_state *pState)
+    {
+        if (!pState)
+            return MZ_ZIP_INVALID_PARAMETER;
+
+        return pState->m_last_error;
+    }
+
+    mz_zip_error mz_zip_reader_clear_last_error(mz_zip_reader_extract_iter_state *pState)
+    {
+        return mz_zip_reader_set_last_error(pState, MZ_ZIP_NO_ERROR);
+    }
+
+    mz_zip_error mz_zip_reader_get_last_error(mz_zip_reader_extract_iter_state *pState)
+    {
+        mz_zip_error prev_err;
+
+        if (!pState)
+            return MZ_ZIP_INVALID_PARAMETER;
+
+        prev_err = pState->m_last_error;
+
+        pState->m_last_error = MZ_ZIP_NO_ERROR;
+        return prev_err;
     }
 
 #ifndef MINIZ_NO_STDIO

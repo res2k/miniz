@@ -190,6 +190,7 @@ extern "C"
         mz_uint flags;
 
         int status;
+        mz_zip_error m_last_error;
 
         mz_uint64 read_buf_size, read_buf_ofs, read_buf_avail, comp_remaining, out_buf_ofs, cur_file_ofs;
         mz_zip_archive_file_stat file_stat;
@@ -312,7 +313,12 @@ extern "C"
     MINIZ_EXPORT mz_zip_reader_extract_iter_state *mz_zip_reader_extract_iter_new(mz_zip_archive *pZip, mz_uint file_index, mz_uint flags);
     MINIZ_EXPORT mz_zip_reader_extract_iter_state *mz_zip_reader_extract_file_iter_new(mz_zip_archive *pZip, const char *pFilename, mz_uint flags);
     MINIZ_EXPORT size_t mz_zip_reader_extract_iter_read(mz_zip_reader_extract_iter_state *pState, void *pvBuf, size_t buf_size);
+    MINIZ_EXPORT mz_bool mz_zip_reader_extract_iter_finish(mz_zip_reader_extract_iter_state *pState);
     MINIZ_EXPORT mz_bool mz_zip_reader_extract_iter_free(mz_zip_reader_extract_iter_state *pState);
+    MINIZ_EXPORT mz_zip_error mz_zip_reader_set_last_error(mz_zip_reader_extract_iter_state *pState, mz_zip_error err_num);
+    MINIZ_EXPORT mz_zip_error mz_zip_reader_peek_last_error(mz_zip_reader_extract_iter_state *pState);
+    MINIZ_EXPORT mz_zip_error mz_zip_reader_clear_last_error(mz_zip_reader_extract_iter_state *pState);
+    MINIZ_EXPORT mz_zip_error mz_zip_reader_get_last_error(mz_zip_reader_extract_iter_state *pState);
 
 #ifndef MINIZ_NO_STDIO
     /* Extracts a archive file to a disk file and sets its last accessed and modified times. */
